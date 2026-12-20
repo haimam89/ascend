@@ -1,5 +1,5 @@
 // Ascend service worker: app shell works offline; AI model + libraries are cached after the first load.
-const V = "ascend-v2";
+const V = "ascend-v3";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

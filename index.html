@@ -151,6 +151,9 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
     <div class="sec display">CHOOSE YOUR OPPONENT</div>
     <div class="bots" id="bots"></div>
 
+    <div class="sec display">GET-READY TIMER</div>
+    <div class="seg" id="readySeg" style="grid-template-columns:repeat(4,1fr)"><button data-s="5">5 s</button><button data-s="10">10 s</button><button data-s="15">15 s</button><button data-s="20">20 s</button></div>
+
     <div class="seg" id="camSeg"><button data-f="user" class="on">Front camera</button><button data-f="environment">Back camera</button></div>
 
     <button class="go" id="start">START BATTLE</button>
@@ -210,8 +213,11 @@ const CFG = {
   // "ext" = how far the wrists are below the shoulders, in shoulder-widths.
   frontMinExt: 0.8,   // arms-locked plank must show at least this much
   frontUpElbow: 150,  // arm angle (as seen from the front) that counts as locked out
-  frontStart: 0.85,   // ext / top below this starts a rep
-  frontUp: 0.92,      // ext / top back above this finishes a rep
+  frontStart: 0.8,    // ext / top below this starts a rep
+  frontUp: 0.88,      // ext / top back above this finishes a rep
+  frontTopBlend: 0.5, // each rep, "top" moves this much toward your latest lockout (handles fatigue, glitches)
+  frontStuckMs: 5000, // a rep that hasn't finished after this long: recalibrate from the next lockout
+  frontRepVis: 0.3,   // mid-rep, keep tracking down to this visibility (face near camera at the bottom)
   frontBottom: 0.55,  // ext / top must reach this or lower: low enough
   frontLevel: 0.35,   // shoulders must be roughly level (tilt / shoulder width)
   frontHipDrop: 0.9,  // hips visible this far below shoulders = standing, not plank
@@ -271,11 +277,11 @@ function createEngine(cfg = CFG) {
     return { ok: true, side, raw };
   }
 
-  function measureFront(lm, aspect) {
+  function measureFront(lm, aspect, minVis = cfg.minVis) {
     const p = (i) => ({ x: lm[i].x * aspect, y: lm[i].y, v: lm[i].visibility ?? 0 });
     const [ls, rs, le, re, lw, rw, lh, rh] = [11, 12, 13, 14, 15, 16, 23, 24].map(p);
     const bad = { ok: false, side: "F", reason: "Phone in front of you: show your head, shoulders and arms" };
-    if ([ls, rs, le, re, lw, rw].some((q) => q.v < cfg.minVis)) return bad;
+    if ([ls, rs, le, re, lw, rw].some((q) => q.v < minVis)) return bad;
     const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
     const upper = (Math.hypot(ls.x - le.x, ls.y - le.y) + Math.hypot(rs.x - re.x, rs.y - re.y)) / 2;
     if (sw < 1e-6 || sw < 0.5 * upper) return { ...bad, reason: "Face the camera" }; // side-on
@@ -284,12 +290,13 @@ function createEngine(cfg = CFG) {
     const shY = (ls.y + rs.y) / 2, wrY = (lw.y + rw.y) / 2;
     if (wrY <= shY) return plank;
     // hands on the floor: wrists are the lowest arm points
-    if (lw.y < le.y || rw.y < re.y) return plank;
+    if (lw.y < le.y - 0.1 * sw || rw.y < re.y - 0.1 * sw) return plank;
     // standing up: hips clearly visible well below the shoulders
     if (lh.v >= cfg.minVis && rh.v >= cfg.minVis && (lh.y + rh.y) / 2 - shY > cfg.frontHipDrop * sw) return plank;
     const raw = { ext: (wrY - shY) / sw, elbow: Math.min(angle(ls, le, lw), angle(rs, re, rw)) };
     if (Number.isNaN(raw.elbow)) return { ok: false, side: "F", reason: "Tracking..." };
-    return { ok: true, side: "F", raw, wristY: wrY / sw }; // wrist height in shoulder widths
+    const vis = Math.min(ls.v, rs.v, le.v, re.v, lw.v, rw.v);
+    return { ok: true, side: "F", raw, wristY: wrY, sw, vis };
   }
 
   // lm: array of 33 {x,y,visibility} (normalised). aspect = videoWidth/videoHeight. tMs: timestamp.
@@ -302,7 +309,7 @@ function createEngine(cfg = CFG) {
     const want = s.phase === "wait" ? null : s.view;
     let mres = want === "front" ? null : measureSide(lm, aspect);
     if (want !== "side" && !(mres && mres.ok)) {
-      const f = measureFront(lm, aspect);
+      const f = measureFront(lm, aspect, s.phase === "rep" && s.view === "front" ? cfg.frontRepVis : cfg.minVis);
       if (f.ok || want === "front" || f.reason !== "Face the camera" || !mres) mres = f;
     }
     out.side = mres.side; s.side = mres.side;
@@ -362,11 +369,18 @@ function createEngine(cfg = CFG) {
   // Front view: count by how far the shoulders drop toward the hands (scaled to you).
   function stepFront(out, mres, tMs) {
     const { ext, elbow } = s.sm;
-    Object.assign(out, { elbow, valid: true, ext });
+    Object.assign(out, { elbow, valid: true, ext, sw: mres.sw, vis: mres.vis });
     if (s.phase === "wait") {
-      if (ext >= cfg.frontMinExt && elbow >= cfg.frontUpElbow) { s.phase = "up"; s.top = ext; }
+      if (ext >= cfg.frontMinExt && elbow >= cfg.frontUpElbow) { s.phase = "up"; s.top = ext; s.peak = ext; s.last3 = [ext]; s.sw0 = mres.sw; }
     } else if (s.phase === "up") {
-      if (elbow >= cfg.frontUpElbow) s.top = Math.max(s.top, ext);
+      // lockout = 3-frame median, so one glitchy frame can't skew it
+      s.last3 = [...s.last3.slice(-2), ext];
+      const med = [...s.last3].sort((a, b) => a - b)[Math.floor(s.last3.length / 2)];
+      s.peak = Math.max(s.peak, med);
+      if (ext / s.top < cfg.frontStart) {
+        // adapt "top" toward this lockout, so one glitchy frame or tired arms don't block later reps
+        s.top = s.top + (s.peak - s.top) * cfg.frontTopBlend;
+      }
       if (ext / s.top < cfg.frontStart) {
         s.phase = "rep";
         s.rep = { t0: tMs, minRatio: ext / s.top, wMin: mres.wristY, wMax: mres.wristY };
@@ -375,24 +389,26 @@ function createEngine(cfg = CFG) {
       const r = s.rep, ratio = ext / s.top;
       r.minRatio = Math.min(r.minRatio, ratio);
       r.wMin = Math.min(r.wMin, mres.wristY); r.wMax = Math.max(r.wMax, mres.wristY);
-      if (ratio >= cfg.frontUp) {
-        s.phase = "up";
+      if (tMs - r.t0 > cfg.frontStuckMs) { s.phase = "wait"; s.rep = null; }
+      else if (ratio >= cfg.frontUp) {
+        s.phase = "up"; s.peak = ext; s.last3 = [ext];
         const dur = tMs - r.t0;
-        let reason = null;
-        if (r.minRatio > cfg.frontBottom) reason = "Almost! Chest a bit lower";
-        else if (dur < cfg.minRepMs) reason = "Rep not counted";
-        else if (r.wMax - r.wMin > cfg.frontWristMove) reason = "Rep not counted"; // hands left the floor
+        let reason = null, why = "";
+        if (r.minRatio > cfg.frontBottom) { reason = "Almost! Chest a bit lower"; why = "depth"; }
+        else if (dur < cfg.minRepMs) { reason = "Rep not counted"; why = "fast"; }
+        else if ((r.wMax - r.wMin) / s.sw0 > cfg.frontWristMove) { reason = "Rep not counted"; why = "hands"; } // hands left the floor
         if (reason) {
-          if (r.minRatio < 0.8) { s.rejected++; out.event = { type: "reject", reason }; }
+          if (r.minRatio < 0.8) { s.rejected++; out.event = { type: "reject", reason, why }; }
         } else {
           s.count++;
           out.event = { type: "rep" };
         }
+        out.repInfo = { minRatio: r.minRatio, dur, wrist: (r.wMax - r.wMin) / s.sw0, why };
         s.rep = null;
       }
     }
     out.phase = s.phase; out.count = s.count; out.rejected = s.rejected;
-    out.ratio = s.top ? ext / s.top : NaN;
+    out.ratio = s.top ? ext / s.top : NaN; out.top = s.top;
     return out;
   }
 
@@ -465,8 +481,8 @@ function show(id) {
 /* ====================== SAVE DATA ====================== */
 const KEY = "ascend_proto_v1";
 function load() {
-  try { return Object.assign({ rating: 1000, best: 0, w: 0, l: 0, d: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); }
-  catch { return { rating: 1000, best: 0, w: 0, l: 0, d: 0 }; }
+  try { return Object.assign({ rating: 1000, best: 0, w: 0, l: 0, d: 0, ready: 10 }, JSON.parse(localStorage.getItem(KEY) || "{}")); }
+  catch { return { rating: 1000, best: 0, w: 0, l: 0, d: 0, ready: 10 }; }
 }
 function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch {} }
 let P = load();
@@ -523,6 +539,12 @@ $("camSeg").addEventListener("click", (e) => {
   S.facing = b.dataset.f;
   for (const x of $("camSeg").children) x.classList.toggle("on", x === b);
 });
+function renderReady() { for (const x of $("readySeg").children) x.classList.toggle("on", +x.dataset.s === P.ready); }
+$("readySeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  P.ready = +b.dataset.s; save(P); renderReady();
+});
+renderReady();
 $("start").addEventListener("click", () => startBattle());
 
 /* ====================== CAMERA + MODEL ====================== */
@@ -590,9 +612,9 @@ async function startBattle() {
   cancelAnimationFrame(S.raf); S.lastVT = -1; loop();
 }
 function beginPosition() {
-  S.engine.reset(); S.state = "position"; S.holdStart = 0; S.you = 0; S.rejected = 0; S.botScore = 0;
+  S.engine.reset(); S.you = 0; S.rejected = 0; S.botScore = 0;
   $("you").textContent = "0"; $("bot").textContent = "0"; $("tug").style.width = "50%"; $("timer").textContent = "1:00";
-  setMsg("Get into plank position", "Phone in front of you, head and arms in frame"); setHold(0);
+  startCountdown(performance.now());
 }
 function makeBot(target) {
   const times = []; let t = 1.4; const base = 51 / target;
@@ -603,7 +625,8 @@ function makeBot(target) {
   return times;
 }
 function startCountdown(now) {
-  S.state = "countdown"; S.cdStart = now; S.cdShown = -1; setHold(null);
+  S.state = "countdown"; S.cdStart = now; S.cdShown = -1; S.cdHint = "Get into plank position"; setHold(null);
+  setMsg(String(P.ready || 10), S.cdHint);
 }
 function startBattleClock(now) {
   S.state = "battle"; S.t0 = now; S.engine.reset(); S.you = 0; S.rejected = 0; S.botScore = 0; S.botIdx = 0;
@@ -619,16 +642,10 @@ function bump(id) { const el = $(id); el.classList.add("bump"); setTimeout(() =>
 function replay(el) { el.classList.remove("go"); void el.offsetWidth; el.classList.add("go"); }
 
 function handle(r, now) {
-  if (S.state === "position") {
-    if (r.valid && r.phase !== "wait") {
-      if (!S.holdStart) S.holdStart = now;
-      const p = (now - S.holdStart) / HOLD_MS;
-      setMsg("Hold it...", "Ready!"); setHold(p);
-      if (p >= 1) startCountdown(now);
-    } else {
-      S.holdStart = 0; setHold(0);
-      setMsg(r.reason || "Get into plank position", "Phone in front of you, head and arms in frame");
-    }
+  if (S.state === "countdown") {
+    // show whether you're in position while the get-ready timer runs
+    S.cdHint = r.valid && r.phase !== "wait" ? "Ready!" : (r.reason || "Get into plank position");
+    $("m2").textContent = S.cdHint;
   } else if (S.state === "battle") {
     if (r.event) {
       if (r.event.type === "rep") {
@@ -646,10 +663,10 @@ function handle(r, now) {
 }
 function tick(now) {
   if (S.state === "countdown") {
-    const n = Math.floor((now - S.cdStart) / 900);
-    if (n !== S.cdShown) {
-      S.cdShown = n;
-      if (n < 3) { setMsg(String(3 - n), "Get ready"); beep(520, 0.1, "sine", 0.15); }
+    const left = Math.ceil(((P.ready || 10) * 1000 - (now - S.cdStart)) / 1000);
+    if (left !== S.cdShown) {
+      S.cdShown = left;
+      if (left > 0) { setMsg(String(left), S.cdHint); if (left <= 3) beep(520, 0.1, "sine", 0.15); }
       else { startBattleClock(now); }
     }
   } else if (S.state === "battle") {
@@ -693,6 +710,15 @@ function draw() {
   const nose = lm[0]; if ((nose.visibility ?? 0) > 0.4) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nose.x * w, nose.y * h, Math.max(10, w / 70), 0, 6.283); ctx.stroke(); }
 }
 
+/* Numbers-only log for tuning over USB (no video, nothing sent anywhere). */
+const ALOG = (window.__ascendLog = []);
+function logFrame(r, now) {
+  const f = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 1000) / 1000 : null);
+  ALOG.push({ t: Math.round(now), st: S.state, v: r.view, ok: r.valid ? 1 : 0, why: r.valid ? "" : r.reason, ph: r.phase,
+    ext: f(r.ext), ratio: f(r.ratio), top: f(r.top), el: f(r.elbow), vis: f(r.vis), n: r.count,
+    ev: r.event ? r.event.type + (r.event.why ? ":" + r.event.why : "") : "", rep: r.repInfo || null });
+  if (ALOG.length > 4000) ALOG.splice(0, 1000);
+}
 function loop() {
   S.raf = requestAnimationFrame(loop);
   if (S.state === "home" || S.state === "result" || S.state === "loading") return;
@@ -703,6 +729,7 @@ function loop() {
     try { const res = S.landmarker.detectForVideo(vid, now); lm = (res.landmarks && res.landmarks[0]) || null; } catch (e) { console.warn(e); }
     const r = S.engine.update(lm, vid.videoWidth / vid.videoHeight, now);
     S.lm = lm; S.r = r; handle(r, now);
+    logFrame(r, now);
   }
   draw(); tick(now);
 }
@@ -746,7 +773,7 @@ function finish() {
     <button class="go" id="again">REMATCH</button>
     <button class="btn3" id="homeBtn" style="height:52px">Choose another opponent</button>`;
   show("result");
-  $("again").onclick = () => { show("play"); S.state = "position"; beginPosition(); cancelAnimationFrame(S.raf); S.lastVT = -1; loop(); };
+  $("again").onclick = () => { show("play"); beginPosition(); cancelAnimationFrame(S.raf); S.lastVT = -1; loop(); };
   $("homeBtn").onclick = goHome;
   if (res === "win") confetti();
 }
