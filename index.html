@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#070A12">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ascend">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Ascend: battle a bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Rajdhani:wght@600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#070A12;--panel:#0D1322;--line:#1B2644;--txt:#E8EEFF;--mut:#9AA8C7;--blue:#4DA3FF;--green:#4ADE80;--orange:#FB923C;--violet:#A78BFA;--cyan:#38BDF8;--gold:#FACC15}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:Inter,system-ui,sans-serif;overflow:hidden}
+.display{font-family:Rajdhani,sans-serif;font-weight:700}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+.screen{position:absolute;inset:0;display:none}
+.screen.active{display:block}
+
+/* ---------- animated background ---------- */
+.bg{position:absolute;inset:0;overflow:hidden;z-index:0;background:radial-gradient(120% 70% at 50% -10%,#14234a 0%,#070A12 62%)}
+.blob{position:absolute;border-radius:50%;filter:blur(70px);opacity:.38;animation:float 14s ease-in-out infinite}
+.b1{width:300px;height:300px;background:#2F7BDB;left:-80px;top:40px}
+.b2{width:260px;height:260px;background:#A78BFA;right:-90px;top:260px;animation-delay:-5s}
+.b3{width:240px;height:240px;background:#4ADE80;left:20%;bottom:-90px;animation-delay:-9s;opacity:.22}
+@keyframes float{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(30px,-26px) scale(1.15)}}
+
+/* ---------- home ---------- */
+#home{overflow-y:auto;-webkit-overflow-scrolling:touch}
+.wrap{position:relative;z-index:1;max-width:440px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 18px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:14px}
+.logo{font-size:26px;letter-spacing:6px;background:linear-gradient(90deg,#8CC4FF,#C4B5FD,#86EFAC);-webkit-background-clip:text;background-clip:text;color:transparent;text-align:center;padding:6px 0}
+.hero{position:relative;border-radius:22px;padding:2px;background:linear-gradient(135deg,var(--rc,#4ADE80),#4DA3FF,#A78BFA,var(--rc,#4ADE80));background-size:300% 300%;animation:borderflow 7s linear infinite}
+@keyframes borderflow{0%{background-position:0% 50%}100%{background-position:300% 50%}}
+.hero-in{border-radius:20px;background:linear-gradient(160deg,#101A33,#0B1020);padding:18px;display:flex;flex-direction:column;gap:14px}
+.hero-row{display:flex;gap:16px;align-items:center}
+.emb{position:relative;flex:none;filter:drop-shadow(0 0 12px var(--c))}
+.emb svg{width:100%;height:100%;display:block}
+.emb span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:Rajdhani,sans-serif;font-weight:700;color:var(--c)}
+.emb.pulse{animation:glow 2.6s ease-in-out infinite}
+@keyframes glow{0%,100%{filter:drop-shadow(0 0 10px var(--c))}50%{filter:drop-shadow(0 0 24px var(--c))}}
+.kicker{font-size:12px;letter-spacing:2px;color:var(--mut);font-weight:600}
+.big{font-size:30px;line-height:1.05}
+.bar{height:9px;border-radius:5px;background:#1B2644;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#2F7BDB,#4DA3FF,#8CC4FF);background-size:200% 100%;animation:shimmer 2.4s linear infinite}
+@keyframes shimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tile{border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:6px;border:1px solid var(--tc);background:linear-gradient(160deg,color-mix(in srgb,var(--tc) 22%,#0B1020),#0B1020)}
+.tile .kicker{font-size:11px;letter-spacing:1px;white-space:nowrap}
+.tile b{font-family:Rajdhani,sans-serif;font-size:28px;line-height:1;color:var(--tc)}
+.sec{font-size:17px;letter-spacing:3px;margin:6px 0 -4px}
+.bots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bot{position:relative;text-align:left;border-radius:16px;padding:12px;background:var(--panel);border:1.5px solid var(--line);display:flex;gap:10px;align-items:center;transition:transform .15s,border-color .15s,box-shadow .15s}
+.bot:active{transform:scale(.97)}
+.bot.sel{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 22px color-mix(in srgb,var(--c) 45%,transparent);background:linear-gradient(160deg,color-mix(in srgb,var(--c) 16%,#0D1322),#0D1322)}
+.bot .n{font-weight:600;font-size:15px}.bot .s{font-size:12px;color:var(--mut)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.seg button{height:38px;border-radius:10px;font-weight:600;font-size:14px;color:var(--mut)}
+.seg button.on{background:#1B2A4F;color:#fff}
+.go{position:relative;overflow:hidden;height:60px;border-radius:18px;font-family:Rajdhani,sans-serif;font-weight:700;font-size:24px;letter-spacing:4px;color:#04101F;background:linear-gradient(90deg,#4DA3FF,#38BDF8,#4ADE80);box-shadow:0 8px 30px rgba(56,189,248,.35)}
+.go::after{content:"";position:absolute;top:0;left:-60%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.5),transparent);transform:skewX(-20deg);animation:sweep 3s ease-in-out infinite}
+@keyframes sweep{0%,60%{left:-60%}100%{left:130%}}
+.tip{font-size:13px;color:var(--mut);line-height:1.5;border-radius:14px;padding:12px 14px;border:1px dashed #2A3A66;background:rgba(13,19,34,.6)}
+.tip b{color:var(--txt)}
+
+/* ---------- play ---------- */
+#play{background:#000}
+#cv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#05070D}
+#cv.mirror{transform:scaleX(-1)}
+#vid{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#hud{position:absolute;inset:0;pointer-events:none}
+#board{position:absolute;left:50%;top:max(10px,env(safe-area-inset-top));transform:translateX(-50%);width:min(520px,calc(100% - 20px));border-radius:18px;padding:10px 14px;background:rgba(8,12,22,.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #2A3A66;display:flex;flex-direction:column;gap:6px}
+.brow{display:flex;align-items:center;justify-content:space-between}
+.pl{display:flex;align-items:center;gap:8px;width:34%;min-width:0}
+.pl.r{flex-direction:row-reverse;text-align:right}
+.pl .n{font-weight:600;font-size:14px;line-height:1.1}.pl .s{font-size:11px;color:var(--mut)}
+#timer{font-size:42px;line-height:1;letter-spacing:2px}
+.srow{display:flex;align-items:center;gap:10px}
+.sc{font-family:Rajdhani,sans-serif;font-weight:700;font-size:32px;line-height:1;width:44px;transition:transform .15s}
+.sc.bump{transform:scale(1.35)}
+#you{color:var(--blue)}#bot{color:var(--orange);text-align:right}
+.tug{flex:1;height:12px;border-radius:6px;background:var(--orange);overflow:hidden}
+.tug i{display:block;height:100%;width:50%;background:var(--blue);transition:width .25s}
+#msg{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;padding:0 24px;text-shadow:0 2px 18px #000}
+#msg .m1{font-family:Rajdhani,sans-serif;font-weight:700;font-size:min(14vw,84px);line-height:1}
+#msg .m2{font-size:15px;color:#CFE0FF;margin-top:8px}
+#hold{width:min(240px,60%);height:8px;border-radius:4px;background:rgba(255,255,255,.18);margin:16px auto 0;overflow:hidden}
+#hold i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4DA3FF,#4ADE80)}
+#pop{position:absolute;left:0;right:0;top:34%;text-align:center;font-family:Rajdhani,sans-serif;font-weight:700;font-size:min(22vw,110px);color:#7DD3FC;text-shadow:0 0 30px rgba(56,189,248,.8);opacity:0}
+#pop.go{animation:pop .7s ease-out}
+@keyframes pop{0%{opacity:0;transform:scale(.6)}25%{opacity:1;transform:scale(1.15)}100%{opacity:0;transform:translateY(-40px) scale(1)}}
+#flash{position:absolute;inset:0;opacity:0;background:radial-gradient(80% 60% at 50% 55%,rgba(74,222,128,.28),transparent 70%)}
+#flash.go{animation:fl .45s ease-out}
+@keyframes fl{0%{opacity:1}100%{opacity:0}}
+#toast{position:absolute;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 52px);transform:translateX(-50%) translateY(10px);padding:10px 18px;border-radius:22px;font-weight:600;font-size:15px;background:rgba(40,24,6,.9);border:1px solid #FBBF24;color:#FDE68A;opacity:0;transition:.2s;white-space:nowrap;max-width:94%}
+#toast.on{opacity:1;transform:translateX(-50%)}
+#status{position:absolute;left:0;right:0;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 4px);text-align:center;font-size:13px;color:#CFE0FF;text-shadow:0 1px 8px #000}
+#quit{pointer-events:auto;position:absolute;left:12px;bottom:max(12px,env(safe-area-inset-bottom));height:36px;padding:0 14px;border-radius:12px;background:rgba(8,12,22,.74);border:1px solid #2A3A66;font-size:13px;font-weight:600;color:#CFE0FF}
+#err{position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:30px;text-align:center;background:rgba(7,10,18,.94);pointer-events:auto;z-index:5}
+#err p{max-width:340px;line-height:1.55;color:#CFE0FF;margin:0}
+.btn2{height:48px;padding:0 24px;border-radius:14px;font-weight:600;background:#4DA3FF;color:#04101F}
+.btn3{height:48px;padding:0 24px;border-radius:14px;font-weight:600;border:1px solid #2A3A66;background:var(--panel);color:#CFE0FF}
+
+/* ---------- result ---------- */
+#result{overflow-y:auto}
+.rtitle{font-size:46px;letter-spacing:6px;text-align:center;line-height:1}
+.vs{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center}
+.vs .num{font-family:Rajdhani,sans-serif;font-weight:700;font-size:64px;line-height:1}
+.confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:2}
+.confetti i{position:absolute;top:-20px;width:9px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translateY(110vh) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<section id="home" class="screen active">
+  <div class="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <div class="wrap">
+    <div class="logo display">ASCEND</div>
+
+    <div class="hero" id="hero">
+      <div class="hero-in">
+        <div class="hero-row">
+          <div id="heroEmb"></div>
+          <div>
+            <div class="kicker" id="heroRank"></div>
+            <div class="display big">You</div>
+            <div style="font-size:13px;color:var(--mut);margin-top:2px">Rating <b id="heroRating" style="color:var(--txt)"></b> · Best minute <b id="heroBest" style="color:var(--txt)"></b></div>
+          </div>
+        </div>
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-bottom:6px"><span id="heroNext"></span><span id="heroPct" style="color:var(--txt);font-weight:600"></span></div>
+          <div class="bar"><i id="heroBar" style="width:0%"></i></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile" style="--tc:#4ADE80"><span class="kicker">WINS</span><b id="stW">0</b></div>
+      <div class="tile" style="--tc:#FB923C"><span class="kicker">LOSSES</span><b id="stL">0</b></div>
+      <div class="tile" style="--tc:#A78BFA"><span class="kicker">DRAWS</span><b id="stD">0</b></div>
+    </div>
+
+    <div class="sec display">CHOOSE YOUR OPPONENT</div>
+    <div class="bots" id="bots"></div>
+
+    <div class="seg" id="camSeg"><button data-f="user" class="on">Front camera</button><button data-f="environment">Back camera</button></div>
+
+    <button class="go" id="start">START BATTLE</button>
+    <button class="btn3" id="install" style="display:none;height:48px">Install app on this phone</button>
+
+    <div class="tip"><b>Setup:</b> lean your phone against a wall on the floor, about 2 m (6 ft) from you, so the camera sees you from the side with your whole body in frame. Get into plank position and the battle starts by itself.<br><br><b>Install:</b> Android Chrome: menu, then "Install app". iPhone Safari: Share, then "Add to Home Screen".</div>
+  </div>
+</section>
+
+<!-- ============ PLAY ============ -->
+<section id="play" class="screen">
+  <canvas id="cv"></canvas>
+  <video id="vid" playsinline muted></video>
+  <div id="hud">
+    <div id="board">
+      <div class="brow">
+        <div class="pl"><div id="meEmb"></div><div><div class="n">You</div><div class="s" id="meRating"></div></div></div>
+        <div id="timer" class="display">1:00</div>
+        <div class="pl r"><div id="botEmb"></div><div><div class="n" id="botName"></div><div class="s" id="botRating"></div></div></div>
+      </div>
+      <div class="srow"><div class="sc" id="you">0</div><div class="tug"><i id="tug"></i></div><div class="sc" id="bot">0</div></div>
+    </div>
+    <div id="msg"><div class="m1" id="m1"></div><div class="m2" id="m2"></div><div id="hold"><i id="holdBar"></i></div></div>
+    <div id="pop">+1</div>
+    <div id="flash"></div>
+    <div id="toast"></div>
+    <div id="status"></div>
+    <button id="quit">Quit</button>
+    <div id="err"><p id="errTxt"></p><div style="display:flex;gap:10px"><button class="btn2" id="errRetry">Try again</button><button class="btn3" id="errBack">Back</button></div></div>
+  </div>
+</section>
+
+<!-- ============ RESULT ============ -->
+<section id="result" class="screen">
+  <div class="bg"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+  <div class="confetti" id="confetti"></div>
+  <div class="wrap" id="resWrap"></div>
+</section>
+
+<script type="module">
+// Push-up rep engine: takes pose landmarks every frame, returns rep events.
+// Pure logic (no DOM) so it can be tested in Node.
+
+const CFG = {
+  minVis: 0.5,        // landmark visibility needed
+  maxTilt: 40,        // body must be mostly horizontal in the image (deg)
+  upAngle: 148,       // elbow angle that counts as "arms locked out"
+  startAngle: 138,    // leaving this angle starts a rep
+  bottomAngle: 100,   // elbow angle that counts as "low enough"
+  bodyMin: 155,       // shoulder-hip-ankle angle: below = sagging/piking
+  kneeCheat: 125,     // hip-knee-ankle below this = knees on the floor
+  kneeMin: 150,       // hip-knee-ankle angle: below = knees bent / on floor
+  minRepMs: 400,      // faster than this = not a real rep
+  lostMs: 800,        // lose the body this long mid-rep = abort rep
+  smooth: 0.7,        // EMA factor for angles
+};
+
+const L = { SH: 11, EL: 13, WR: 15, HIP: 23, KN: 25, AN: 27 };
+const R = { SH: 12, EL: 14, WR: 16, HIP: 24, KN: 26, AN: 28 };
+
+function angle(a, b, c) {
+  const v1x = a.x - b.x, v1y = a.y - b.y, v2x = c.x - b.x, v2y = c.y - b.y;
+  const m = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y);
+  if (m < 1e-9) return NaN;
+  const cos = (v1x * v2x + v1y * v2y) / m;
+  return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI;
+}
+
+function createEngine(cfg = CFG) {
+  const s = {
+    phase: "wait", // wait | up | rep
+    count: 0,
+    rejected: 0,
+    sm: null,
+    rep: null,
+    lostSince: null,
+    side: null,
+  };
+
+  function pickSide(lm) {
+    const score = (m) =>
+      [m.SH, m.EL, m.WR, m.HIP, m.KN, m.AN].reduce((t, i) => t + (lm[i].visibility ?? 0), 0);
+    return score(L) >= score(R) ? L : R;
+  }
+
+  function resetRep() { s.rep = null; }
+
+  // lm: array of 33 {x,y,visibility} (normalised). aspect = videoWidth/videoHeight. tMs: timestamp.
+  function update(lm, aspect, tMs) {
+    const out = { valid: false, reason: "", phase: s.phase, count: s.count, rejected: s.rejected,
+                  elbow: NaN, body: NaN, knee: NaN, formOK: true, event: null, side: null };
+    if (!lm) return lose("No body found", tMs, out);
+
+    const m = pickSide(lm);
+    const pts = {};
+    for (const k of Object.keys(m)) {
+      const p = lm[m[k]];
+      pts[k] = { x: p.x * aspect, y: p.y, v: p.visibility ?? 0 };
+    }
+    out.side = m === L ? "L" : "R";
+    s.side = out.side;
+
+    if (Object.values(pts).some((p) => p.v < cfg.minVis)) {
+      return lose("Show your whole body from the side", tMs, out);
+    }
+    const dx = Math.abs(pts.SH.x - pts.AN.x), dy = Math.abs(pts.SH.y - pts.AN.y);
+    const tilt = (Math.atan2(dy, dx) * 180) / Math.PI;
+    if (tilt > cfg.maxTilt) return lose("Get into plank position", tMs, out);
+
+    const raw = {
+      elbow: angle(pts.SH, pts.EL, pts.WR),
+      body: angle(pts.SH, pts.HIP, pts.AN),
+      knee: angle(pts.HIP, pts.KN, pts.AN),
+    };
+    if (Object.values(raw).some(Number.isNaN)) return lose("Tracking...", tMs, out);
+
+    if (!s.sm) s.sm = { ...raw };
+    else for (const k of Object.keys(raw)) s.sm[k] = s.sm[k] * (1 - cfg.smooth) + raw[k] * cfg.smooth;
+    const { elbow, body, knee } = s.sm;
+    Object.assign(out, { elbow, body, knee, valid: true });
+    s.lostSince = null;
+
+    const formOK = body >= cfg.bodyMin && knee >= cfg.kneeMin;
+    out.formOK = formOK;
+
+    if (s.phase === "wait") {
+      if (elbow >= cfg.upAngle) s.phase = "up";
+    } else if (s.phase === "up") {
+      if (elbow < cfg.startAngle) {
+        s.phase = "rep";
+        s.rep = { t0: tMs, minElbow: elbow, minBody: body, minKnee: knee };
+      }
+    } else if (s.phase === "rep") {
+      const r = s.rep;
+      r.minElbow = Math.min(r.minElbow, elbow);
+      r.minBody = Math.min(r.minBody, body);
+      r.minKnee = Math.min(r.minKnee, knee);
+      if (elbow >= cfg.upAngle) {
+        // rep finished: judge it
+        s.phase = "up";
+        const dur = tMs - r.t0;
+        let reason = null;
+        if (r.minElbow > cfg.bottomAngle) reason = "Almost! Chest a bit lower";
+        else if (r.minKnee < cfg.kneeCheat) reason = "Full push-ups only. Don't cheat!";
+        else if (r.minBody < cfg.bodyMin || r.minKnee < cfg.kneeMin) reason = "Rep not counted";
+        else if (dur < cfg.minRepMs) reason = "Rep not counted";
+        if (reason) {
+          // only report as a failed rep if it looked like a real attempt
+          if (r.minElbow < 125) { s.rejected++; out.event = { type: "reject", reason }; }
+        } else {
+          s.count++;
+          out.event = { type: "rep" };
+        }
+        s.rep = null;
+      }
+    }
+    out.phase = s.phase; out.count = s.count; out.rejected = s.rejected;
+    return out;
+  }
+
+  function lose(reason, tMs, out) {
+    out.reason = reason;
+    if (s.phase === "rep") {
+      if (s.lostSince == null) s.lostSince = tMs;
+      else if (tMs - s.lostSince > cfg.lostMs) { s.phase = "wait"; resetRep(); s.lostSince = null; }
+    } else {
+      s.phase = "wait";
+    }
+    out.phase = s.phase; out.count = s.count; out.rejected = s.rejected;
+    return out;
+  }
+
+  return {
+    update,
+    reset() { s.phase = "wait"; s.count = 0; s.rejected = 0; s.sm = null; s.rep = null; s.lostSince = null; },
+    get count() { return s.count; },
+    get rejected() { return s.rejected; },
+  };
+}
+
+const RANKS = [
+  { r: "E", min: 0 },
+  { r: "D", min: 10 },
+  { r: "C", min: 20 },
+  { r: "B", min: 30 },
+  { r: "A", min: 45 },
+  { r: "S", min: 60 },
+];
+
+function rankFor(reps) {
+  let i = 0;
+  for (let k = 0; k < RANKS.length; k++) if (reps >= RANKS[k].min) i = k;
+  const next = RANKS[i + 1] || null;
+  return { rank: RANKS[i].r, index: i, next: next && { rank: next.r, need: next.min - reps } };
+}
+
+
+/* ====================== CONFIG ====================== */
+const MP_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+const BATTLE_MS = 60000, HOLD_MS = 1500;
+
+const RC = {
+  E: { c: "#9AA3B8", bg: "#12151D" }, D: { c: "#4ADE80", bg: "#0A1A14" },
+  C: { c: "#38BDF8", bg: "#08161C" }, B: { c: "#A78BFA", bg: "#14102A" },
+  A: { c: "#FB923C", bg: "#1F130A" }, S: { c: "#FACC15", bg: "#1F1A05" },
+};
+const BOTS = [
+  { name: "Rookie", rank: "E", rating: 900, reps: 12 },
+  { name: "Grunt", rank: "D", rating: 1200, reps: 20 },
+  { name: "Knight", rank: "C", rating: 1450, reps: 30 },
+  { name: "Titan", rank: "B", rating: 1750, reps: 40 },
+];
+
+/* ====================== HELPERS ====================== */
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function emblem(letter, size, pulse) {
+  const k = RC[letter];
+  return `<div class="emb ${pulse ? "pulse" : ""}" style="--c:${k.c};width:${size * 0.92}px;height:${size}px"><svg viewBox="0 0 92 100" aria-hidden="true"><polygon points="46,3 87,26 87,74 46,97 5,74 5,26" fill="${k.bg}" stroke="${k.c}" stroke-width="4"/></svg><span style="font-size:${size * 0.56}px">${letter}</span></div>`;
+}
+function show(id) {
+  for (const s of document.querySelectorAll(".screen")) s.classList.toggle("active", s.id === id);
+}
+
+/* ====================== SAVE DATA ====================== */
+const KEY = "ascend_proto_v1";
+function load() {
+  try { return Object.assign({ rating: 1000, best: 0, w: 0, l: 0, d: 0 }, JSON.parse(localStorage.getItem(KEY) || "{}")); }
+  catch { return { rating: 1000, best: 0, w: 0, l: 0, d: 0 }; }
+}
+function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch {} }
+let P = load();
+
+/* ====================== STATE ====================== */
+const S = {
+  state: "home", bot: BOTS[1], facing: "user", stream: null, streamFacing: null, landmarker: null,
+  engine: createEngine(), holdStart: 0, cdStart: 0, cdShown: -1, t0: 0, botTimes: [], botIdx: 0,
+  botScore: 0, you: 0, rejected: 0, lm: null, r: null, lastVT: -1, raf: 0, goUntil: 0, lostSince: 0,
+};
+const vid = $("vid"), cv = $("cv"), ctx = cv.getContext("2d");
+
+/* ====================== AUDIO ====================== */
+let AC = null;
+function beep(freq, dur = 0.12, type = "sine", vol = 0.18) {
+  try {
+    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === "suspended") AC.resume();
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.value = freq; g.gain.value = vol;
+    g.gain.exponentialRampToValueAtTime(0.0001, AC.currentTime + dur);
+    o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + dur);
+  } catch {}
+}
+
+/* ====================== HOME ====================== */
+function renderHome() {
+  const rk = rankFor(P.best);
+  const k = RC[rk.rank];
+  $("hero").style.setProperty("--rc", k.c);
+  $("heroEmb").innerHTML = emblem(rk.rank, 96, true);
+  $("heroRank").textContent = "RANK " + rk.rank;
+  $("heroRating").textContent = Math.round(P.rating).toLocaleString();
+  $("heroBest").textContent = P.best + " reps";
+  if (rk.next) {
+    const lo = RANKS[rk.index].min, hi = RANKS[rk.index + 1].min;
+    const pct = clamp(((P.best - lo) / (hi - lo)) * 100, 0, 100);
+    $("heroNext").textContent = rk.next.need + " more push-ups in a minute to reach Rank " + rk.next.rank;
+    $("heroPct").textContent = Math.round(pct) + "%";
+    $("heroBar").style.width = Math.max(pct, 3) + "%";
+  } else {
+    $("heroNext").textContent = "Top rank reached";
+    $("heroPct").textContent = "100%"; $("heroBar").style.width = "100%";
+  }
+  $("stW").textContent = P.w; $("stL").textContent = P.l; $("stD").textContent = P.d;
+  $("bots").innerHTML = BOTS.map((b, i) => `<button class="bot ${b === S.bot ? "sel" : ""}" data-i="${i}" style="--c:${RC[b.rank].c}">${emblem(b.rank, 46)}<div><div class="n">${b.name}</div><div class="s">Rank ${b.rank} · about ${b.reps} reps</div></div></button>`).join("");
+}
+$("bots").addEventListener("click", (e) => {
+  const b = e.target.closest(".bot"); if (!b) return;
+  S.bot = BOTS[+b.dataset.i]; renderHome();
+});
+$("camSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.facing = b.dataset.f;
+  for (const x of $("camSeg").children) x.classList.toggle("on", x === b);
+});
+$("start").addEventListener("click", () => startBattle());
+
+/* ====================== CAMERA + MODEL ====================== */
+function stopStream() {
+  if (S.stream) { S.stream.getTracks().forEach((t) => t.stop()); S.stream = null; }
+  vid.srcObject = null;
+}
+async function ensureCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("NOCAM");
+  if (S.stream && S.streamFacing !== S.facing) stopStream();
+  if (!S.stream) {
+    S.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: S.facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    S.streamFacing = S.facing;
+    vid.srcObject = S.stream;
+    await vid.play();
+    if (!vid.videoWidth) await new Promise((r) => { vid.onloadedmetadata = r; });
+  }
+  cv.width = vid.videoWidth; cv.height = vid.videoHeight;
+  cv.classList.toggle("mirror", S.facing === "user");
+}
+async function ensureModel() {
+  if (S.landmarker) return;
+  setMsg("Loading AI...", "First time takes a few seconds");
+  const mp = await import(MP_URL);
+  const fileset = await mp.FilesetResolver.forVisionTasks(WASM);
+  const mk = (delegate) => mp.PoseLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: "VIDEO", numPoses: 1,
+    minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+  });
+  try { S.landmarker = await mk("GPU"); } catch { S.landmarker = await mk("CPU"); }
+}
+
+/* ====================== BATTLE FLOW ====================== */
+function setMsg(a, b = "") {
+  $("m1").textContent = a; $("m2").textContent = b;
+  $("msg").style.display = a || b ? "block" : "none";
+}
+function setHold(p) { $("hold").style.display = p === null ? "none" : "block"; $("holdBar").style.width = clamp(p, 0, 1) * 100 + "%"; }
+function toast(t) {
+  const el = $("toast"); el.textContent = t; el.classList.add("on");
+  clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 1600);
+}
+function showError(e) {
+  let t;
+  if (e && e.message === "NOCAM") t = "The camera needs a secure page (https). Host this file on Netlify Drop or GitHub Pages, then open that link on your phone.";
+  else if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) t = "Camera permission is blocked. Allow the camera for this site in your browser settings, then try again.";
+  else if (e && (e.name === "NotFoundError" || e.name === "OverconstrainedError")) t = "No camera found for that option. Go back and try the other camera.";
+  else t = "Couldn't load the AI model. Check your internet connection and try again.";
+  $("errTxt").textContent = t; $("err").style.display = "flex";
+}
+
+async function startBattle() {
+  $("err").style.display = "none";
+  show("play"); S.state = "loading";
+  $("you").textContent = "0"; $("bot").textContent = "0"; $("tug").style.width = "50%"; $("timer").textContent = "1:00";
+  $("meEmb").innerHTML = emblem(rankFor(P.best).rank, 34);
+  $("meRating").textContent = Math.round(P.rating);
+  $("botEmb").innerHTML = emblem(S.bot.rank, 34);
+  $("botName").textContent = S.bot.name; $("botRating").textContent = S.bot.rating;
+  setHold(null); setMsg("Starting camera...");
+  beep(1, 0.01, "sine", 0.001); // unlock audio on the tap
+  try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch {}
+  try { await ensureCamera(); await ensureModel(); } catch (e) { console.error(e); showError(e); return; }
+  beginPosition();
+  cancelAnimationFrame(S.raf); S.lastVT = -1; loop();
+}
+function beginPosition() {
+  S.engine.reset(); S.state = "position"; S.holdStart = 0; S.you = 0; S.rejected = 0; S.botScore = 0;
+  $("you").textContent = "0"; $("bot").textContent = "0"; $("tug").style.width = "50%"; $("timer").textContent = "1:00";
+  setMsg("Get into plank position", "Side view, whole body in frame"); setHold(0);
+}
+function makeBot(target) {
+  const times = []; let t = 1.4; const base = 51 / target;
+  while (true) {
+    t += base * (1 + 0.35 * (t / 60) ** 2) * (0.85 + Math.random() * 0.3);
+    if (t >= 59.6) break; times.push(t);
+  }
+  return times;
+}
+function startCountdown(now) {
+  S.state = "countdown"; S.cdStart = now; S.cdShown = -1; setHold(null);
+}
+function startBattleClock(now) {
+  S.state = "battle"; S.t0 = now; S.engine.reset(); S.you = 0; S.rejected = 0; S.botScore = 0; S.botIdx = 0;
+  S.botTimes = makeBot(S.bot.reps); S.goUntil = now + 700;
+  setMsg("GO!"); beep(880, 0.35, "square", 0.12);
+}
+function setScores() {
+  $("you").textContent = S.you; $("bot").textContent = S.botScore;
+  const tot = S.you + S.botScore;
+  $("tug").style.width = (tot ? (S.you / tot) * 100 : 50) + "%";
+}
+function bump(id) { const el = $(id); el.classList.add("bump"); setTimeout(() => el.classList.remove("bump"), 160); }
+function replay(el) { el.classList.remove("go"); void el.offsetWidth; el.classList.add("go"); }
+
+function handle(r, now) {
+  if (S.state === "position") {
+    if (r.valid && r.phase !== "wait") {
+      if (!S.holdStart) S.holdStart = now;
+      const p = (now - S.holdStart) / HOLD_MS;
+      setMsg("Hold it...", "Ready!"); setHold(p);
+      if (p >= 1) startCountdown(now);
+    } else {
+      S.holdStart = 0; setHold(0);
+      setMsg(r.reason || "Get into plank position", "Side view, whole body in frame");
+    }
+  } else if (S.state === "battle") {
+    if (r.event) {
+      if (r.event.type === "rep") {
+        S.you = r.count; setScores(); bump("you"); replay($("pop")); replay($("flash"));
+        beep(740, 0.09, "triangle", 0.2); try { navigator.vibrate && navigator.vibrate(25); } catch {}
+      } else {
+        S.rejected = r.rejected; toast(r.event.reason); beep(220, 0.12, "sine", 0.1);
+      }
+    }
+    if (!r.valid) {
+      if (!S.lostSince) S.lostSince = now;
+      if (now - S.lostSince > 700) $("status").textContent = r.reason;
+    } else { S.lostSince = 0; $("status").textContent = ""; }
+  }
+}
+function tick(now) {
+  if (S.state === "countdown") {
+    const n = Math.floor((now - S.cdStart) / 900);
+    if (n !== S.cdShown) {
+      S.cdShown = n;
+      if (n < 3) { setMsg(String(3 - n), "Get ready"); beep(520, 0.1, "sine", 0.15); }
+      else { startBattleClock(now); }
+    }
+  } else if (S.state === "battle") {
+    const el = now - S.t0;
+    if (S.goUntil && now > S.goUntil) { S.goUntil = 0; setMsg(""); }
+    const rem = Math.max(0, BATTLE_MS - el), sec = Math.ceil(rem / 1000);
+    $("timer").textContent = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+    while (S.botIdx < S.botTimes.length && S.botTimes[S.botIdx] * 1000 <= el) {
+      S.botIdx++; S.botScore = S.botIdx; setScores(); bump("bot");
+    }
+    if (sec <= 5 && sec > 0 && tick.lastSec !== sec) { tick.lastSec = sec; beep(600, 0.06, "sine", 0.1); }
+    if (el >= BATTLE_MS) finish();
+  }
+}
+
+/* ====================== DRAW ====================== */
+const SIDE = { L: [11, 13, 15, 23, 25, 27], R: [12, 14, 16, 24, 26, 28] };
+function draw() {
+  const w = cv.width, h = cv.height;
+  if (!w) return;
+  ctx.drawImage(vid, 0, 0, w, h);
+  ctx.fillStyle = "rgba(5,8,16,.28)"; ctx.fillRect(0, 0, w, h);
+  const lm = S.lm, r = S.r;
+  if (!lm || !r || !r.side) return;
+  const ix = SIDE[r.side];
+  const pt = (i) => [lm[i].x * w, lm[i].y * h];
+  const col = !r.valid ? "rgba(200,215,240,.55)" : r.formOK ? "#4ADE80" : "#FBBF24";
+  const [sh, el, wr, hip, kn, an] = ix.map(pt);
+  ctx.lineWidth = Math.max(4, w / 180); ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.strokeStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 14;
+  ctx.beginPath(); ctx.moveTo(...wr); ctx.lineTo(...el); ctx.lineTo(...sh); ctx.lineTo(...hip); ctx.lineTo(...kn); ctx.lineTo(...an); ctx.stroke();
+  ctx.shadowBlur = 0; ctx.fillStyle = "#fff";
+  for (const p of [sh, el, wr, hip, kn, an]) { ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(5, w / 150), 0, 6.283); ctx.fill(); }
+  const nose = lm[0]; if ((nose.visibility ?? 0) > 0.4) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nose.x * w, nose.y * h, Math.max(10, w / 70), 0, 6.283); ctx.stroke(); }
+}
+
+function loop() {
+  S.raf = requestAnimationFrame(loop);
+  if (S.state === "home" || S.state === "result" || S.state === "loading") return;
+  const now = performance.now();
+  if (vid.readyState >= 2 && vid.currentTime !== S.lastVT && S.landmarker) {
+    S.lastVT = vid.currentTime;
+    let lm = null;
+    try { const res = S.landmarker.detectForVideo(vid, now); lm = (res.landmarks && res.landmarks[0]) || null; } catch (e) { console.warn(e); }
+    const r = S.engine.update(lm, vid.videoWidth / vid.videoHeight, now);
+    S.lm = lm; S.r = r; handle(r, now);
+  }
+  draw(); tick(now);
+}
+
+/* ====================== RESULT ====================== */
+function elo(me, opp, score) { const e = 1 / (1 + Math.pow(10, (opp - me) / 400)); return Math.round(32 * (score - e)); }
+function finish() {
+  S.state = "result"; cancelAnimationFrame(S.raf);
+  beep(660, 0.5, "square", 0.12);
+  const you = S.you, bot = S.botScore;
+  const res = you > bot ? "win" : you < bot ? "loss" : "draw";
+  const delta = elo(P.rating, S.bot.rating, res === "win" ? 1 : res === "draw" ? 0.5 : 0);
+  const oldRank = rankFor(P.best).rank, newBest = you > P.best;
+  P.rating += delta; if (res === "win") P.w++; else if (res === "loss") P.l++; else P.d++;
+  if (newBest) P.best = you;
+  save(P);
+  const rk = rankFor(P.best), ranked = rk.rank !== oldRank;
+  const title = { win: "VICTORY", loss: "GOOD FIGHT", draw: "DRAW" }[res];
+  const tcol = { win: "#4ADE80", loss: "#FB923C", draw: "#8CC4FF" }[res];
+  const line = { win: "You beat " + S.bot.name + "!", loss: S.bot.name + " got this one. Run it back!", draw: "Dead even with " + S.bot.name + "." }[res];
+  $("resWrap").innerHTML = `
+    <div class="logo display" style="font-size:16px;letter-spacing:5px;padding-top:12px">RANKED BATTLE · 1 MINUTE</div>
+    <div class="rtitle display" style="color:${tcol};text-shadow:0 0 30px ${tcol}">${title}</div>
+    <div style="text-align:center;color:var(--mut);font-size:14px">${line}</div>
+    <div class="hero" style="--rc:${tcol}"><div class="hero-in">
+      <div class="vs">
+        <div><div class="kicker">YOU</div><div class="num" style="color:var(--blue)">${you}</div></div>
+        <div class="display" style="font-size:22px;color:var(--mut)">VS</div>
+        <div><div class="kicker">${S.bot.name.toUpperCase()}</div><div class="num" style="color:var(--orange)">${bot}</div></div>
+      </div>
+      <div class="tiles">
+        <div class="tile" style="--tc:${delta >= 0 ? "#4ADE80" : "#FB923C"}"><span class="kicker">RATING</span><b>${delta >= 0 ? "+" : ""}${delta}</b></div>
+        <div class="tile" style="--tc:#38BDF8"><span class="kicker">NOW</span><b>${Math.round(P.rating)}</b></div>
+        <div class="tile" style="--tc:#A78BFA"><span class="kicker">NOT COUNTED</span><b>${S.rejected}</b></div>
+      </div>
+    </div></div>
+    ${newBest ? `<div class="tip" style="border-color:#FACC15;color:#FDE68A;text-align:center"><b>New personal best: ${you} push-ups!</b></div>` : ""}
+    ${ranked ? `<div class="tip" style="border-color:${RC[rk.rank].c};text-align:center"><b>Rank up! You are now Rank ${rk.rank}</b></div>` : ""}
+    <div style="display:flex;justify-content:center">${emblem(rk.rank, 88, true)}</div>
+    <div style="text-align:center;font-size:13px;color:var(--mut)">${rk.next ? rk.next.need + " more push-ups in a minute to reach Rank " + rk.next.rank : "Top rank reached"}</div>
+    <button class="go" id="again">REMATCH</button>
+    <button class="btn3" id="homeBtn" style="height:52px">Choose another opponent</button>`;
+  show("result");
+  $("again").onclick = () => { show("play"); S.state = "position"; beginPosition(); cancelAnimationFrame(S.raf); S.lastVT = -1; loop(); };
+  $("homeBtn").onclick = goHome;
+  if (res === "win") confetti();
+}
+function confetti() {
+  const box = $("confetti"); box.innerHTML = "";
+  const cols = ["#4ADE80", "#4DA3FF", "#FACC15", "#A78BFA", "#FB923C", "#38BDF8"];
+  for (let i = 0; i < 50; i++) {
+    const p = document.createElement("i");
+    p.style.left = Math.random() * 100 + "%"; p.style.background = cols[i % cols.length];
+    p.style.animationDuration = 2.2 + Math.random() * 2.2 + "s"; p.style.animationDelay = Math.random() * 0.8 + "s";
+    box.appendChild(p);
+  }
+}
+function goHome() {
+  cancelAnimationFrame(S.raf); S.state = "home"; stopStream(); S.lm = null; S.r = null;
+  $("confetti").innerHTML = ""; renderHome(); show("home");
+}
+$("quit").addEventListener("click", goHome);
+$("errBack").addEventListener("click", goHome);
+$("errRetry").addEventListener("click", startBattle);
+
+renderHome();
+
+/* ====================== INSTALL (PWA) ====================== */
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; $("install").style.display = "block"; });
+$("install").addEventListener("click", async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $("install").style.display = "none";
+});
+window.addEventListener("appinstalled", () => { $("install").style.display = "none"; });
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+</script>
+</body>
+</html>
