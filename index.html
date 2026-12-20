@@ -805,7 +805,22 @@ $("install").addEventListener("click", async () => {
   deferredInstall.prompt(); await deferredInstall.userChoice; deferredInstall = null; $("install").style.display = "none";
 });
 window.addEventListener("appinstalled", () => { $("install").style.display = "none"; });
-if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) {
+  const hadSW = !!navigator.serviceWorker.controller;
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+    .then((reg) => { reg.update().catch(() => {}); }).catch(() => {}));
+  // A new version took over: reload once to show it, but never in the middle of a battle.
+  let reloaded = false;
+  const tryReload = () => {
+    if (reloaded) return;
+    if (S.state === "home" || S.state === "result") { reloaded = true; location.reload(); }
+    else setTimeout(tryReload, 2000);
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadSW) tryReload(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+  });
+}
 </script>
 </body>
 </html>
