@@ -156,7 +156,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
     <button class="go" id="start">START BATTLE</button>
     <button class="btn3" id="install" style="display:none;height:48px">Install app on this phone</button>
 
-    <div class="tip"><b>Setup:</b> lean your phone against a wall on the floor, about 2 m (6 ft) from you, so the camera sees you from the side with your whole body in frame. Get into plank position and the battle starts by itself.<br><br><b>Install:</b> Android Chrome: menu, then "Install app". iPhone Safari: Share, then "Add to Home Screen".</div>
+    <div class="tip"><b>Setup:</b> stand your phone up on the floor about 1 m (3 ft) in front of where your head will be, front camera facing you. Make sure your head, shoulders and both arms are in frame. Get into plank position and the battle starts by itself.<br><br><b>Side view</b> also works (phone about 2 m to your side, whole body in frame) and also checks your legs.<br><br><b>Install:</b> Android Chrome: menu, then "Install app". iPhone Safari: Share, then "Add to Home Screen".</div>
   </div>
 </section>
 
@@ -206,6 +206,16 @@ const CFG = {
   minRepMs: 400,      // faster than this = not a real rep
   lostMs: 800,        // lose the body this long mid-rep = abort rep
   smooth: 0.7,        // EMA factor for angles
+  // Front view (phone on the floor in front of your head, facing you).
+  // "ext" = how far the wrists are below the shoulders, in shoulder-widths.
+  frontMinExt: 0.8,   // arms-locked plank must show at least this much
+  frontUpElbow: 150,  // arm angle (as seen from the front) that counts as locked out
+  frontStart: 0.85,   // ext / top below this starts a rep
+  frontUp: 0.92,      // ext / top back above this finishes a rep
+  frontBottom: 0.55,  // ext / top must reach this or lower: low enough
+  frontLevel: 0.35,   // shoulders must be roughly level (tilt / shoulder width)
+  frontHipDrop: 0.9,  // hips visible this far below shoulders = standing, not plank
+  frontWristMove: 0.35, // hands must stay planted: max wrist travel in a rep (shoulder widths)
 };
 
 const L = { SH: 11, EL: 13, WR: 15, HIP: 23, KN: 25, AN: 27 };
@@ -228,6 +238,8 @@ function createEngine(cfg = CFG) {
     rep: null,
     lostSince: null,
     side: null,
+    view: null,  // "side" | "front", locked while in plank
+    top: 0,      // front view: arms-locked ext, measured on you
   };
 
   function pickSide(lm) {
@@ -238,40 +250,76 @@ function createEngine(cfg = CFG) {
 
   function resetRep() { s.rep = null; }
 
-  // lm: array of 33 {x,y,visibility} (normalised). aspect = videoWidth/videoHeight. tMs: timestamp.
-  function update(lm, aspect, tMs) {
-    const out = { valid: false, reason: "", phase: s.phase, count: s.count, rejected: s.rejected,
-                  elbow: NaN, body: NaN, knee: NaN, formOK: true, event: null, side: null };
-    if (!lm) return lose("No body found", tMs, out);
-
+  function measureSide(lm, aspect) {
     const m = pickSide(lm);
     const pts = {};
     for (const k of Object.keys(m)) {
       const p = lm[m[k]];
       pts[k] = { x: p.x * aspect, y: p.y, v: p.visibility ?? 0 };
     }
-    out.side = m === L ? "L" : "R";
-    s.side = out.side;
-
-    if (Object.values(pts).some((p) => p.v < cfg.minVis)) {
-      return lose("Show your whole body from the side", tMs, out);
-    }
+    const side = m === L ? "L" : "R";
+    if (Object.values(pts).some((p) => p.v < cfg.minVis)) return { ok: false, side, reason: "Show your whole body from the side" };
     const dx = Math.abs(pts.SH.x - pts.AN.x), dy = Math.abs(pts.SH.y - pts.AN.y);
     const tilt = (Math.atan2(dy, dx) * 180) / Math.PI;
-    if (tilt > cfg.maxTilt) return lose("Get into plank position", tMs, out);
-
+    if (tilt > cfg.maxTilt) return { ok: false, side, reason: "Get into plank position" };
     const raw = {
       elbow: angle(pts.SH, pts.EL, pts.WR),
       body: angle(pts.SH, pts.HIP, pts.AN),
       knee: angle(pts.HIP, pts.KN, pts.AN),
     };
-    if (Object.values(raw).some(Number.isNaN)) return lose("Tracking...", tMs, out);
+    if (Object.values(raw).some(Number.isNaN)) return { ok: false, side, reason: "Tracking..." };
+    return { ok: true, side, raw };
+  }
 
+  function measureFront(lm, aspect) {
+    const p = (i) => ({ x: lm[i].x * aspect, y: lm[i].y, v: lm[i].visibility ?? 0 });
+    const [ls, rs, le, re, lw, rw, lh, rh] = [11, 12, 13, 14, 15, 16, 23, 24].map(p);
+    const bad = { ok: false, side: "F", reason: "Phone in front of you: show your head, shoulders and arms" };
+    if ([ls, rs, le, re, lw, rw].some((q) => q.v < cfg.minVis)) return bad;
+    const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+    const upper = (Math.hypot(ls.x - le.x, ls.y - le.y) + Math.hypot(rs.x - re.x, rs.y - re.y)) / 2;
+    if (sw < 1e-6 || sw < 0.5 * upper) return { ...bad, reason: "Face the camera" }; // side-on
+    const plank = { ok: false, side: "F", reason: "Get into plank position" };
+    if (Math.abs(ls.y - rs.y) > cfg.frontLevel * sw) return plank;
+    const shY = (ls.y + rs.y) / 2, wrY = (lw.y + rw.y) / 2;
+    if (wrY <= shY) return plank;
+    // hands on the floor: wrists are the lowest arm points
+    if (lw.y < le.y || rw.y < re.y) return plank;
+    // standing up: hips clearly visible well below the shoulders
+    if (lh.v >= cfg.minVis && rh.v >= cfg.minVis && (lh.y + rh.y) / 2 - shY > cfg.frontHipDrop * sw) return plank;
+    const raw = { ext: (wrY - shY) / sw, elbow: Math.min(angle(ls, le, lw), angle(rs, re, rw)) };
+    if (Number.isNaN(raw.elbow)) return { ok: false, side: "F", reason: "Tracking..." };
+    return { ok: true, side: "F", raw, wristY: wrY / sw }; // wrist height in shoulder widths
+  }
+
+  // lm: array of 33 {x,y,visibility} (normalised). aspect = videoWidth/videoHeight. tMs: timestamp.
+  function update(lm, aspect, tMs) {
+    const out = { valid: false, reason: "", phase: s.phase, count: s.count, rejected: s.rejected,
+                  elbow: NaN, body: NaN, knee: NaN, formOK: true, event: null, side: null, view: null };
+    if (!lm) return lose("No body found", tMs, out);
+
+    // Side view is tried first (it can also judge legs); front view otherwise. Locked once in plank.
+    const want = s.phase === "wait" ? null : s.view;
+    let mres = want === "front" ? null : measureSide(lm, aspect);
+    if (want !== "side" && !(mres && mres.ok)) {
+      const f = measureFront(lm, aspect);
+      if (f.ok || want === "front" || f.reason !== "Face the camera" || !mres) mres = f;
+    }
+    out.side = mres.side; s.side = mres.side;
+    if (!mres.ok) return lose(mres.reason, tMs, out);
+    const view = mres.side === "F" ? "front" : "side";
+    if (view !== s.view) { s.view = view; s.sm = null; }
+    out.view = view;
+
+    const raw = mres.raw;
     if (!s.sm) s.sm = { ...raw };
     else for (const k of Object.keys(raw)) s.sm[k] = s.sm[k] * (1 - cfg.smooth) + raw[k] * cfg.smooth;
+    s.lostSince = null;
+
+    if (view === "front") return stepFront(out, mres, tMs);
+
     const { elbow, body, knee } = s.sm;
     Object.assign(out, { elbow, body, knee, valid: true });
-    s.lostSince = null;
 
     const formOK = body >= cfg.bodyMin && knee >= cfg.kneeMin;
     out.formOK = formOK;
@@ -311,6 +359,43 @@ function createEngine(cfg = CFG) {
     return out;
   }
 
+  // Front view: count by how far the shoulders drop toward the hands (scaled to you).
+  function stepFront(out, mres, tMs) {
+    const { ext, elbow } = s.sm;
+    Object.assign(out, { elbow, valid: true, ext });
+    if (s.phase === "wait") {
+      if (ext >= cfg.frontMinExt && elbow >= cfg.frontUpElbow) { s.phase = "up"; s.top = ext; }
+    } else if (s.phase === "up") {
+      if (elbow >= cfg.frontUpElbow) s.top = Math.max(s.top, ext);
+      if (ext / s.top < cfg.frontStart) {
+        s.phase = "rep";
+        s.rep = { t0: tMs, minRatio: ext / s.top, wMin: mres.wristY, wMax: mres.wristY };
+      }
+    } else if (s.phase === "rep") {
+      const r = s.rep, ratio = ext / s.top;
+      r.minRatio = Math.min(r.minRatio, ratio);
+      r.wMin = Math.min(r.wMin, mres.wristY); r.wMax = Math.max(r.wMax, mres.wristY);
+      if (ratio >= cfg.frontUp) {
+        s.phase = "up";
+        const dur = tMs - r.t0;
+        let reason = null;
+        if (r.minRatio > cfg.frontBottom) reason = "Almost! Chest a bit lower";
+        else if (dur < cfg.minRepMs) reason = "Rep not counted";
+        else if (r.wMax - r.wMin > cfg.frontWristMove) reason = "Rep not counted"; // hands left the floor
+        if (reason) {
+          if (r.minRatio < 0.8) { s.rejected++; out.event = { type: "reject", reason }; }
+        } else {
+          s.count++;
+          out.event = { type: "rep" };
+        }
+        s.rep = null;
+      }
+    }
+    out.phase = s.phase; out.count = s.count; out.rejected = s.rejected;
+    out.ratio = s.top ? ext / s.top : NaN;
+    return out;
+  }
+
   function lose(reason, tMs, out) {
     out.reason = reason;
     if (s.phase === "rep") {
@@ -325,7 +410,7 @@ function createEngine(cfg = CFG) {
 
   return {
     update,
-    reset() { s.phase = "wait"; s.count = 0; s.rejected = 0; s.sm = null; s.rep = null; s.lostSince = null; },
+    reset() { s.phase = "wait"; s.count = 0; s.rejected = 0; s.sm = null; s.rep = null; s.lostSince = null; s.view = null; s.top = 0; },
     get count() { return s.count; },
     get rejected() { return s.rejected; },
   };
@@ -507,7 +592,7 @@ async function startBattle() {
 function beginPosition() {
   S.engine.reset(); S.state = "position"; S.holdStart = 0; S.you = 0; S.rejected = 0; S.botScore = 0;
   $("you").textContent = "0"; $("bot").textContent = "0"; $("tug").style.width = "50%"; $("timer").textContent = "1:00";
-  setMsg("Get into plank position", "Side view, whole body in frame"); setHold(0);
+  setMsg("Get into plank position", "Phone in front of you, head and arms in frame"); setHold(0);
 }
 function makeBot(target) {
   const times = []; let t = 1.4; const base = 51 / target;
@@ -542,7 +627,7 @@ function handle(r, now) {
       if (p >= 1) startCountdown(now);
     } else {
       S.holdStart = 0; setHold(0);
-      setMsg(r.reason || "Get into plank position", "Side view, whole body in frame");
+      setMsg(r.reason || "Get into plank position", "Phone in front of you, head and arms in frame");
     }
   } else if (S.state === "battle") {
     if (r.event) {
@@ -581,7 +666,7 @@ function tick(now) {
 }
 
 /* ====================== DRAW ====================== */
-const SIDE = { L: [11, 13, 15, 23, 25, 27], R: [12, 14, 16, 24, 26, 28] };
+const SIDE = { L: [11, 13, 15, 23, 25, 27], R: [12, 14, 16, 24, 26, 28], F: [15, 13, 11, 12, 14, 16] };
 function draw() {
   const w = cv.width, h = cv.height;
   if (!w) return;
@@ -592,12 +677,19 @@ function draw() {
   const ix = SIDE[r.side];
   const pt = (i) => [lm[i].x * w, lm[i].y * h];
   const col = !r.valid ? "rgba(200,215,240,.55)" : r.formOK ? "#4ADE80" : "#FBBF24";
-  const [sh, el, wr, hip, kn, an] = ix.map(pt);
   ctx.lineWidth = Math.max(4, w / 180); ctx.lineCap = "round"; ctx.lineJoin = "round";
   ctx.strokeStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 14;
-  ctx.beginPath(); ctx.moveTo(...wr); ctx.lineTo(...el); ctx.lineTo(...sh); ctx.lineTo(...hip); ctx.lineTo(...kn); ctx.lineTo(...an); ctx.stroke();
+  const pts = ix.map(pt);
+  ctx.beginPath();
+  if (r.side === "F") { // front: left arm, shoulders, right arm
+    pts.forEach((p, k) => (k ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+  } else {
+    const [sh, el, wr, hip, kn, an] = pts;
+    ctx.moveTo(...wr); ctx.lineTo(...el); ctx.lineTo(...sh); ctx.lineTo(...hip); ctx.lineTo(...kn); ctx.lineTo(...an);
+  }
+  ctx.stroke();
   ctx.shadowBlur = 0; ctx.fillStyle = "#fff";
-  for (const p of [sh, el, wr, hip, kn, an]) { ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(5, w / 150), 0, 6.283); ctx.fill(); }
+  for (const p of pts) { ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(5, w / 150), 0, 6.283); ctx.fill(); }
   const nose = lm[0]; if ((nose.visibility ?? 0) > 0.4) { ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(nose.x * w, nose.y * h, Math.max(10, w / 70), 0, 6.283); ctx.stroke(); }
 }
 
